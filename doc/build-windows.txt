@@ -4,10 +4,6 @@ WINDOWS CROSS-COMPILE NOTES (from Ubuntu 22.04)
 Build Windows CLI (`RNRCd.exe`) and GUI (`RNRC-qt.exe`) wallets by
 cross-compiling with mingw-w64 on Ubuntu 22.04.
 
-Recommended: use the automated script from the repository root:
-
-    ./compile-windows.sh
-
 The script targets Ubuntu 22.04 and will:
 
   1. Install host packages (mingw-w64, build tools, Qt host libs)
@@ -27,29 +23,7 @@ Optional environment variables:
   QT_USE_OPENSSL=1         # link OpenSSL into Qt (default: Schannel)
   JOBS=4                   # parallel build jobs
   DEPS_DIR=/path/to/deps   # override depends prefix
-  LOG_DIR=/path/to/logs    # override log directory (default: release/windows/logs)
-
-Build logs
-----------
-
-Every run of `./compile-windows.sh` writes timestamped logs under
-`release/windows/logs/` (override with `LOG_DIR`):
-
-  compile-windows-YYYYMMDD-HHMMSS.log         full console output
-  compile-windows-YYYYMMDD-HHMMSS.errors.txt  extracted error lines
-  cli-YYYYMMDD-HHMMSS.log                    CLI make output
-  gui-YYYYMMDD-HHMMSS.log                    GUI make output
-  qt-YYYYMMDD-HHMMSS.log                     Qt configure/make (if built from source)
-
-Symlinks for the latest run:
-
-  release/windows/logs/compile-windows-latest.log
-  release/windows/logs/compile-windows-latest.errors.txt
-  release/windows/logs/cli-latest.log
-  release/windows/logs/gui-latest.log
-  release/windows/logs/qt-latest.log
-
-On failure, open the `.errors.txt` file first, then the full `.log`.
+  LOG_DIR=/path/to/logs    # override log directory 
 
 Qt from source (GCC 11+ / SSL)
 ------------------------------
@@ -205,7 +179,6 @@ Manual step-by-step (equivalent to the script)
         "QMAKE_RANLIB=${TARGET}-ranlib" \
         RNRC-qt.pro
     make -j$(nproc)
-    # Output: release/RNRC-qt.exe (or ./RNRC-qt.exe depending on qmake)
 
 Verification checklist
 ----------------------
@@ -233,17 +206,10 @@ imports with `objdump` and fails if those DLLs are still referenced.
 If an older GUI build asks for `libwinpthread-1.dll` or `libstdc++-6.dll`, rebuild
 (do not reuse an old link line — wipe `build-win-qt`):
 
-    git pull origin master
-    rm -rf build-win-qt
-    BUILD_GUI=1 ./compile-windows.sh
-
 The link must end with static `libstdc++` / `libwinpthread` (an earlier
 `-Wl,-Bdynamic` would pull the DLLs again). The script fails the build if
 those MinGW DLLs still appear in `objdump` imports.
 
-If the GUI `make` fails, check `release/windows/logs/compile-windows-latest.errors.txt`
-first, then `gui-latest.log` / `compile-windows-latest.log`. A copy is also kept
-at `build-win-qt/build.log`.
 
 Common MinGW + C++17 failure: `reference to 'byte' is ambiguous` in
 `rpcndr.h` / `objidl.h` while compiling `guiutil.cpp`. That was caused by
@@ -255,5 +221,3 @@ vs `std::byte`. Fixed by removing those header using-directives.
 
  Set TARGET=i686-w64-mingw32, address-model=32, OpenSSL Configure mingw
  (not mingw64), and TARGET_PLATFORM=i686 / BOOST_LIB_SUFFIX=-mt-x32.
-
-See also: ./compile-windows.sh and doc/build-unix.txt
