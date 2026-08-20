@@ -1,7 +1,5 @@
 # RNRC — Rock N Rain Coin
 
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
-
 RNRC (Rock N Rain Coin) is a decentralized, Proof-of-Stake cryptocurrency
 derived from the Peercoin / NovaCoin codebase. It uses a hybrid PoW/PoS
 consensus model: a small PoW phase bootstrapped the initial coin supply,
@@ -198,16 +196,6 @@ The repository ships an automated cross-compile script that builds both
 `RNRCd.exe` and `RNRC-qt.exe` on Ubuntu 22.04 / 24.04 using
 `x86_64-w64-mingw32`.
 
-#### Quick start
-
-```bash
-git clone https://github.com/2x2devcode/RNRC.git
-cd RNRC
-./compile-windows.sh
-# Outputs: release/windows/RNRCd.exe
-#          release/windows/RNRC-qt.exe
-```
-
 The script will:
 
 1. Install required host packages (mingw-w64, Qt, build tools).
@@ -226,18 +214,6 @@ BUILD_GUI=0         # CLI only (skips Qt)
 JOBS=8              # parallel make jobs
 DEPS_DIR=/tmp/deps  # custom dependency prefix
 QT_USE_OPENSSL=1    # link OpenSSL into Qt (default: Schannel)
-```
-
-#### Build logs
-
-All output is saved under `release/windows/logs/`:
-
-```
-compile-windows-latest.log        # full output
-compile-windows-latest.errors.txt # extracted errors only
-cli-latest.log                     # CLI make stage
-gui-latest.log                     # GUI make stage
-qt-latest.log                      # Qt configure/make (if built from source)
 ```
 
 #### Manual step-by-step
