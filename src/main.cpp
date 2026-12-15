@@ -2019,6 +2019,8 @@ bool CBlock::CheckBlock(bool fCheckPOW, bool fCheckMerkleRoot, bool fCheckSig) c
 {
     // These are checks that are independent of context
     // that can be verified before saving an orphan block.
+    if (IsProofOfStake())
+        printf("CheckBlock: enter (PoS) %s\n", GetHash().ToString().substr(0,20).c_str());
 
     // Size limits
     if (vtx.empty() || vtx.size() > MAX_BLOCK_SIZE || ::GetSerializeSize(*this, SER_NETWORK, PROTOCOL_VERSION) > MAX_BLOCK_SIZE)
@@ -2046,10 +2048,12 @@ bool CBlock::CheckBlock(bool fCheckPOW, bool fCheckMerkleRoot, bool fCheckSig) c
     if (IsProofOfStake())
     {
         // Coinbase output should be empty if proof-of-stake block
+        printf("CheckBlock: coinbase (PoS)\n");
         if (vtx[0].vout.size() != 1 || !vtx[0].vout[0].IsEmpty())
             return DoS(100, error("CheckBlock() : coinbase output not empty for proof-of-stake block"));
 
         // Second transaction must be coinstake, the rest must not be
+        printf("CheckBlock: coinstake (PoS)\n");
         if (vtx.empty() || !vtx[1].IsCoinStake())
             return DoS(100, error("CheckBlock() : second tx is not coinstake"));
         for (unsigned int i = 2; i < vtx.size(); i++)
@@ -2057,12 +2061,15 @@ bool CBlock::CheckBlock(bool fCheckPOW, bool fCheckMerkleRoot, bool fCheckSig) c
                 return DoS(100, error("CheckBlock() : more than one coinstake"));
 
         // Check coinstake timestamp
+        printf("CheckBlock: timestamp (PoS)\n");
         if (!CheckCoinStakeTimestamp(GetBlockTime(), (int64_t)vtx[1].nTime))
             return DoS(50, error("CheckBlock() : coinstake timestamp violation nTimeBlock=%"PRId64" nTimeTx=%u", GetBlockTime(), vtx[1].nTime));
 
         // NovaCoin: check proof-of-stake block signature
+        printf("CheckBlock: signature (PoS)\n");
         if (fCheckSig && !CheckBlockSignature())
             return DoS(100, error("CheckBlock() : bad proof-of-stake block signature"));
+        printf("CheckBlock: signature ok (PoS)\n");
     }
 
     // Check transactions
@@ -2145,12 +2152,14 @@ bool CBlock::AcceptBlock()
     // Verify hash target and signature of coinstake tx
     if (IsProofOfStake())
     {
+        printf("AcceptBlock: CheckProofOfStake (PoS) %s\n", hash.ToString().substr(0,20).c_str());
         uint256 targetProofOfStake;
         if (!CheckProofOfStake(vtx[1], nBits, hashProof, targetProofOfStake))
         {
             printf("WARNING: AcceptBlock(): check proof-of-stake failed for block %s\n", hash.ToString().c_str());
             return false; // do not error here as we expect this during initial block download
         }
+        printf("AcceptBlock: CheckProofOfStake ok (PoS)\n");
     }
     // PoW is checked in CheckBlock()
     if (IsProofOfWork())
@@ -2240,6 +2249,7 @@ bool ProcessBlock(CNode* pfrom, CBlock* pblock)
         return error("ProcessBlock() : duplicate proof-of-stake (%s, %d) for block %s", pblock->GetProofOfStake().first.ToString().c_str(), pblock->GetProofOfStake().second, hash.ToString().c_str());
 
     // Preliminary checks
+    printf("ProcessBlock: CheckBlock %s PoS=%d\n", hash.ToString().substr(0,20).c_str(), pblock->IsProofOfStake() ? 1 : 0);
     if (!pblock->CheckBlock())
         return error("ProcessBlock() : CheckBlock FAILED");
 
@@ -2397,13 +2407,21 @@ bool CBlock::CheckBlockSignature() const
 
     if (whichType == TX_PUBKEY)
     {
-        valtype& vchPubKey = vSolutions[0];
+        // Copy the pubkey out of the solver vector before OpenSSL reads it.
+        printf("CheckBlockSignature: copy pubkey (PoS)\n");
+        const valtype vchPubKey = vSolutions[0];
+        CPubKey pubkey(vchPubKey);
         CKey key;
-        if (!key.SetPubKey(vchPubKey))
+        printf("CheckBlockSignature: SetPubKey (PoS) %u bytes\n", (unsigned)vchPubKey.size());
+        if (!key.SetPubKey(pubkey))
             return false;
         if (vchBlockSig.empty())
             return false;
-        return key.Verify(GetHash(), vchBlockSig);
+        printf("CheckBlockSignature: Verify (PoS)\n");
+        if (!key.Verify(GetHash(), vchBlockSig))
+            return false;
+        printf("CheckBlockSignature: ok (PoS)\n");
+        return true;
     }
 
     return false;

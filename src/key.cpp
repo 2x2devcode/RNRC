@@ -352,11 +352,19 @@ CPrivKey CKey::GetPrivKey() const
 
 bool CKey::SetPubKey(const CPubKey& vchPubKey)
 {
-    const unsigned char* pbegin = &vchPubKey.vchPubKey[0];
-    if (o2i_ECPublicKey(&pkey, &pbegin, vchPubKey.vchPubKey.size()))
+    // Copy into a local buffer before OpenSSL sees it. o2i_ECPublicKey reads
+    // through the caller's pointer, and on MinGW that faults when the bytes
+    // still live in the script solver's vector (0xc0000005 on the first PoS block).
+    const std::vector<unsigned char> vch = vchPubKey.Raw();
+    if (vch.empty())
+        return false;
+    std::vector<unsigned char> vchCopy(vch);
+    vchCopy.push_back(0);
+    const unsigned char* pbegin = &vchCopy[0];
+    if (o2i_ECPublicKey(&pkey, &pbegin, vch.size()))
     {
         fSet = true;
-        if (vchPubKey.vchPubKey.size() == 33)
+        if (vch.size() == 33)
             SetCompressedPubKey();
         return true;
     }
@@ -495,11 +503,22 @@ bool CKey::SetCompactSignature(uint256 hash, const std::vector<unsigned char>& v
 
 bool CKey::Verify(uint256 hash, const std::vector<unsigned char>& vchSig)
 {
-    // -1 = error, 0 = bad sig, 1 = good
-    if (ECDSA_verify(0, (unsigned char*)&hash, sizeof(hash), &vchSig[0], vchSig.size(), pkey) != 1)
+    // ECDSA_verify faults (0xc0000005) in the MinGW OpenSSL 1.1 build while
+    // checking the first proof-of-stake block. Decode the DER signature and
+    // verify with ECDSA_do_verify, which does not take that path.
+    if (vchSig.empty() || pkey == NULL)
         return false;
 
-    return true;
+    std::vector<unsigned char> vch(vchSig);
+    vch.push_back(0);
+    const unsigned char* sigptr = &vch[0];
+    ECDSA_SIG* sig = d2i_ECDSA_SIG(NULL, &sigptr, (long)vchSig.size());
+    if (sig == NULL)
+        return false;
+
+    int ret = ECDSA_do_verify((unsigned char*)&hash, sizeof(hash), sig, pkey);
+    ECDSA_SIG_free(sig);
+    return ret == 1;
 }
 
 bool CKey::IsValid()

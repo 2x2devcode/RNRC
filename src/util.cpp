@@ -26,6 +26,7 @@ namespace boost {
 #include <boost/filesystem/fstream.hpp>
 #include <boost/foreach.hpp>
 #include <boost/thread.hpp>
+#include <exception>
 #include <openssl/crypto.h>
 #include <openssl/rand.h>
 #include <stdarg.h>
@@ -1366,8 +1367,27 @@ bool NewThread(void(*pfn)(void*), void* parg)
 {
     try
     {
-        boost::thread(pfn, parg); // thread detaches when out of scope
-    } catch(boost::thread_resource_error &e) {
+#ifdef WIN32
+        // The PE header reserves 32 MiB for the main thread. MinGW worker
+        // threads otherwise start at about 1 MiB and fault (0xc0000005) inside
+        // proof-of-stake checks. Give them the same reserve and detach, matching
+        // the previous "thread runs free" behavior.
+        try
+        {
+            boost::thread::attributes attrs;
+            attrs.set_stack_size(32 * 1024 * 1024);
+            boost::thread t(attrs, pfn, parg);
+            t.detach();
+            return true;
+        }
+        catch (const std::exception& e)
+        {
+            printf("NewThread: 32 MiB stack unavailable (%s); using default stack\n", e.what());
+        }
+#endif
+        boost::thread t(pfn, parg);
+        t.detach();
+    } catch(const std::exception &e) {
         printf("Error creating thread: %s\n", e.what());
         return false;
     }
