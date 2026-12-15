@@ -133,8 +133,8 @@ The data directory is:
 ### Prerequisites (all platforms)
 
 - Git
-- C++11-capable compiler (GCC 11 on Ubuntu 22.04)
-- Boost ≥ 1.55 (1.74 on Ubuntu 22.04)
+- C++11-capable compiler (GCC 9 on Ubuntu 20.04 through GCC 15 on Ubuntu 26.04)
+- Boost ≥ 1.71 (the `libboost-all-dev` package on Ubuntu 20.04 through 26.04)
 - OpenSSL 1.0.1 or 1.1.1 (OpenSSL 3 is not supported)
 - Berkeley DB 4.8
 - Qt 5.x (GUI only)
@@ -144,44 +144,15 @@ The data directory is:
 
 ### Linux (Ubuntu)
 
-Tested on Ubuntu 22.04, 24.04 and 26.04.
-
-#### 1 — Install dependencies
+Ubuntu 20.04, 22.04, 24.04 and 26.04 are supported. From the repository root:
 
 ```bash
-sudo apt update
-sudo apt install -y \
-    build-essential libboost-all-dev \
-    libdb++-dev libminiupnpc-dev pkg-config git autoconf
+./compilelinux.sh
 ```
 
-Ubuntu's `libssl-dev` is OpenSSL 3. This tree stays on OpenSSL 1.1. Build 1.1.1w into `/usr/local/openssl-1.1` as described in `doc/build-unix.txt`. The makefiles pick that prefix up automatically.
+The script reads `/etc/os-release`, installs the distro packages for that release, and builds `src/RNRCd` and `RNRC-qt`. OpenSSL stays on 1.x: Ubuntu 20.04 uses its OpenSSL 1.1 packages, and Ubuntu 22.04 through 26.04 build OpenSSL 1.1.1w into `/usr/local/openssl-1.1` because their `libssl-dev` is OpenSSL 3.
 
-
-For the Qt GUI wallet also install:
-
-```bash
-sudo apt install -y \
-    qtbase5-dev qttools5-dev-tools libqt5gui5 libqt5network5 libqrencode-dev
-```
-
-#### 2 — Clone and build the CLI daemon
-
-```bash
-git clone https://github.com/2x2devcode/RNRC.git
-cd RNRC/src
-make -f makefile.unix -j$(nproc)
-# Output: src/RNRCd
-```
-
-#### 3 — Build the Qt GUI wallet
-
-```bash
-cd ..          # repository root
-qmake RNRC-qt.pro
-make -j$(nproc)
-# Output: RNRC-qt
-```
+Manual steps, if you prefer them, are in `doc/build-unix.txt`.
 
 #### 4 — First run
 

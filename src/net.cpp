@@ -1113,8 +1113,12 @@ void ThreadMapPort2(void* parg)
     /* miniupnpc 1.6 through 1.9 */
     int error = 0;
     devlist = upnpDiscover(2000, multicastif, minissdpdpath, 0, 0, &error);
+#elif MINIUPNPC_API_VERSION < 16
+    /* API 14 and 15: ipv6 flag, no ttl */
+    int error = 0;
+    devlist = upnpDiscover(2000, multicastif, minissdpdpath, 0, 0, &error);
 #else
-    /* miniupnpc API 14+ (Ubuntu 22.04 ships API 17): ttl argument */
+    /* API 16+ (Ubuntu 20.04 ships API 17, Ubuntu 26.04 ships API 21) */
     int error = 0;
     devlist = upnpDiscover(2000, multicastif, minissdpdpath, 0, 0, 2, &error);
 #endif
@@ -1123,7 +1127,13 @@ void ThreadMapPort2(void* parg)
     struct IGDdatas data;
     int r;
 
+#if defined(MINIUPNPC_API_VERSION) && MINIUPNPC_API_VERSION >= 18
+    /* miniupnpc 2.2.8+ (Ubuntu 26.04 ships API 21) adds the WAN address */
+    char wanaddr[64];
+    r = UPNP_GetValidIGD(devlist, &urls, &data, lanaddr, sizeof(lanaddr), wanaddr, sizeof(wanaddr));
+#else
     r = UPNP_GetValidIGD(devlist, &urls, &data, lanaddr, sizeof(lanaddr));
+#endif
     if (r == 1)
     {
         if (fDiscover) {
