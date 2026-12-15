@@ -96,9 +96,10 @@ void RPCTypeCheck(const Object& o,
 int64_t AmountFromValue(const Value& value)
 {
     double dAmount = value.get_real();
-    if (dAmount <= 0.0 || dAmount > MAX_MONEY)
+    int64_t nUnit = GetDisplayCoin();
+    if (dAmount <= 0.0 || dAmount > (double)MAX_MONEY / (double)nUnit)
         throw JSONRPCError(RPC_TYPE_ERROR, "Invalid amount");
-    int64_t nAmount = roundint64(dAmount * COIN);
+    int64_t nAmount = roundint64(dAmount * (double)nUnit);
     if (!MoneyRange(nAmount))
         throw JSONRPCError(RPC_TYPE_ERROR, "Invalid amount");
     return nAmount;
@@ -106,7 +107,7 @@ int64_t AmountFromValue(const Value& value)
 
 Value ValueFromAmount(int64_t amount)
 {
-    return (double)amount / (double)COIN;
+    return (double)amount / (double)GetDisplayCoin();
 }
 
 

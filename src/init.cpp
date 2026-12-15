@@ -733,6 +733,10 @@ bool AppInit2()
     }
     printf(" block index %15"PRId64"ms\n", GetTimeMillis() - nStart);
 
+    if (nBestHeight >= DENOM_FORK_HEIGHT)
+        printf("Fork active from block %d: 1 RNRC = %"PRId64" pre-fork RNRC, stake reward %d%% per year. RNRC.conf money amounts stay in pre-fork RNRC.\n",
+               DENOM_FORK_HEIGHT, DENOM_FORK_RATIO, StakeRewardPercent(nBestHeight));
+
     if (GetBoolArg("-printblockindex") || GetBoolArg("-printblocktree"))
     {
         PrintBlockTree();
