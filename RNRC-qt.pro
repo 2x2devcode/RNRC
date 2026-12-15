@@ -14,9 +14,14 @@ greaterThan(QT_MAJOR_VERSION, 4) {
 # GCC 11 on Ubuntu 22.04 defaults to C++17, which drops APIs this tree uses.
 CONFIG += c++11
 QMAKE_CXXFLAGS_CXX11 = -std=gnu++11
-QMAKE_CXXFLAGS += -fno-pie
-QMAKE_LFLAGS += -no-pie
 DEFINES += BOOST_BIND_GLOBAL_PLACEHOLDERS
+
+# -no-pie is a GCC 6+ driver option. MXE's MinGW GCC 5 rejects it, and
+# Windows binaries are not built as PIE. Keep the flag on Linux only.
+!win32 {
+    QMAKE_CXXFLAGS += -fno-pie
+    QMAKE_LFLAGS += -no-pie
+}
 
 # OpenSSL 3 is the Ubuntu 22.04 default. Prefer a local OpenSSL 1.1 install.
 isEmpty(OPENSSL_INCLUDE_PATH) {
