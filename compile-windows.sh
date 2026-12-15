@@ -856,8 +856,18 @@ build_gui() {
         "QMAKE_LRELEASE=${host_lrelease}"
     )
 
-    # When using our own Qt (not MXE wrappers), force mingw compilers
-    if [[ "$qmake_bin" == "$DEPS/qt/bin/qmake" ]]; then
+    # Name the MinGW compilers explicitly. Otherwise qmake can leave the
+    # link as host g++, which then pulls /usr/bin/ld and fails on a MinGW
+    # LevelDB (__imp__assert, __gxx_personality_seh0).
+    if [[ "$qmake_bin" == *"/mxe/"* || "$qmake_bin" == *"${MXE_TARGET}-qmake"* ]]; then
+        qmake_args+=(
+            "QMAKE_CC=${MXE_TARGET}-gcc"
+            "QMAKE_CXX=${MXE_TARGET}-g++"
+            "QMAKE_LINK=${MXE_TARGET}-g++"
+            "QMAKE_LIB=${MXE_TARGET}-ar"
+            "QMAKE_RANLIB=${MXE_TARGET}-ranlib"
+        )
+    elif [[ "$qmake_bin" == "$DEPS/qt/bin/qmake" ]]; then
         qmake_args+=(
             -spec win32-g++
             "QMAKE_CC=${TARGET}-gcc"
