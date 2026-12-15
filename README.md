@@ -199,49 +199,26 @@ manual cross-compile walkthrough.
 
 ### macOS
 
-Tested on macOS 10.15 (Catalina) and later with Homebrew.
-
-#### 1 — Install dependencies via Homebrew
+On the Mac that should run the wallet:
 
 ```bash
-brew install boost berkeley-db@4 miniupnpc qt@5 pkg-config
+./compile-macos.sh
 ```
 
-Build OpenSSL 1.1.1w from source (Homebrew's current OpenSSL is 3.x, which this tree rejects). Install it under `/usr/local/openssl-1.1` the same way as in `doc/build-unix.txt`.
+The script checks Xcode Command Line Tools, Homebrew, Boost, Qt 5, Berkeley DB, and OpenSSL. Missing Homebrew packages are installed. Homebrew's OpenSSL is version 3, which this tree rejects, so the script builds OpenSSL 1.1.1w under `depends/macos/openssl-1.1` when a 1.x install is not already present. Berkeley DB is installed with Homebrew when the formula exists, and otherwise built from source.
 
-#### 2 — Build the CLI daemon
+Artifacts:
+
+- `release/macos/RNRCd`
+- `release/macos/RNRC-Qt.app`
 
 ```bash
-git clone https://github.com/2x2devcode/RNRC.git
-cd RNRC/src
-make -f makefile.unix -j$(sysctl -n hw.logicalcpu) \
-  OPENSSL_INCLUDE_PATH=/usr/local/openssl-1.1/include \
-  OPENSSL_LIB_PATH=/usr/local/openssl-1.1/lib
+BUILD_GUI=0 ./compile-macos.sh          # daemon only
+BUILD_CLI=0 ./compile-macos.sh          # Qt wallet only
+MACOSX_DEPLOYMENT_TARGET=12.0 ./compile-macos.sh
 ```
 
-#### 3 — Build the Qt GUI wallet
-
-```bash
-cd ..   # repository root
-export PATH="$(brew --prefix qt@5)/bin:$PATH"
-qmake \
-  BOOST_INCLUDE_PATH=$(brew --prefix boost)/include \
-  BOOST_LIB_PATH=$(brew --prefix boost)/lib \
-  BDB_INCLUDE_PATH=$(brew --prefix berkeley-db@4)/include \
-  BDB_LIB_PATH=$(brew --prefix berkeley-db@4)/lib \
-  OPENSSL_INCLUDE_PATH=/usr/local/openssl-1.1/include \
-  OPENSSL_LIB_PATH=/usr/local/openssl-1.1/lib \
-  RNRC-qt.pro
-make -j$(sysctl -n hw.logicalcpu)
-# Output: RNRC-qt.app
-```
-
-#### Notes
-
-- On Apple Silicon (M-series) you may need to set `arch -x86_64` prefixes
-  or build a universal binary depending on your Homebrew installation.
-- If Berkeley DB 4.8 is not available in Homebrew, install from source with
-  `--enable-cxx`.
+The default deployment target is 11.0 on Apple Silicon and 10.15 on Intel.
 
 ---
 

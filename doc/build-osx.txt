@@ -7,6 +7,12 @@ software written by Eric Young (eay@cryptsoft.com) and UPnP software written by
 Thomas Bernard.
 
 
+On a current Mac, run ./compile-macos.sh from the repository root.
+It installs missing Homebrew packages, builds OpenSSL 1.1.1w (this tree
+rejects OpenSSL 3), and produces release/macos/RNRCd and RNRC-Qt.app.
+
+The notes below are the original Mac OS X 10.5/10.6 instructions.
+
 Mac OS X RNRCd build instructions
 Laszlo Hanyecz <solar@heliacal.net>
 Douglas Huff <dhuff@jrbobdobbs.org>

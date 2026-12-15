@@ -17,8 +17,8 @@ QMAKE_CXXFLAGS_CXX11 = -std=gnu++11
 DEFINES += BOOST_BIND_GLOBAL_PLACEHOLDERS
 
 # -no-pie is a GCC 6+ driver option. MXE's MinGW GCC 5 rejects it, and
-# Windows binaries are not built as PIE. Keep the flag on Linux only.
-!win32 {
+# Apple clang does not use it. Windows and macOS binaries stay without it.
+unix:!macx {
     QMAKE_CXXFLAGS += -fno-pie
     QMAKE_LFLAGS += -no-pie
 }
@@ -47,21 +47,20 @@ UI_DIR = build
 
 # use: qmake "RELEASE=1"
 contains(RELEASE, 1) {
-    # Mac: compile for maximum compatibility (10.5, 32-bit)
-    macx:QMAKE_CXXFLAGS += -mmacosx-version-min=10.5 -arch x86_64 -isysroot /Developer/SDKs/MacOSX10.5.sdk
-
-    !windows:!macx {
+    unix:!macx {
         # Linux: static link
         LIBS += -Wl,-Bstatic
     }
 }
 
-!win32 {
-# for extra security against potential buffer overflows: enable GCCs Stack Smashing Protection
+# --param is GCC-only. Apple clang rejects it, so macOS gets the protector without it.
+unix:!macx {
 QMAKE_CXXFLAGS *= -fstack-protector-all --param ssp-buffer-size=1
 QMAKE_LFLAGS *= -fstack-protector-all --param ssp-buffer-size=1
-# We need to exclude this for Windows cross compile with MinGW 4.2.x, as it will result in a non-working executable!
-# This can be enabled for Windows, when we switch to MinGW >= 4.4.x.
+}
+macx {
+QMAKE_CXXFLAGS *= -fstack-protector-all
+QMAKE_LFLAGS *= -fstack-protector-all
 }
 # for extra security on Windows: enable ASLR and DEP via GCC linker flags
 win32:QMAKE_LFLAGS *= -Wl,--dynamicbase -Wl,--nxcompat
@@ -112,10 +111,14 @@ contains(BITCOIN_NEED_QT_PLUGINS, 1) {
 INCLUDEPATH += src/leveldb/include src/leveldb/helpers
 LIBS += $$PWD/src/leveldb/libleveldb.a $$PWD/src/leveldb/libmemenv.a
 SOURCES += src/txdb-leveldb.cpp
-!win32 {
-    # we use QMAKE_CXXFLAGS_RELEASE even without RELEASE=1 because we use RELEASE to indicate linking preferences not -O preferences
+# QMAKE_CXXFLAGS_RELEASE is applied even without RELEASE=1 because RELEASE selects link style, not -O.
+unix:!macx {
     genleveldb.commands = cd $$PWD/src/leveldb && CC=$$QMAKE_CC CXX=$$QMAKE_CXX $(MAKE) OPT=\"-std=gnu++11 -fno-pie $$QMAKE_CXXFLAGS $$QMAKE_CXXFLAGS_RELEASE\" libleveldb.a libmemenv.a
-} else {
+}
+macx {
+    genleveldb.commands = cd $$PWD/src/leveldb && CC=$$QMAKE_CC CXX=$$QMAKE_CXX $(MAKE) OPT=\"-std=gnu++11 $$QMAKE_CXXFLAGS $$QMAKE_CXXFLAGS_RELEASE\" libleveldb.a libmemenv.a
+}
+win32 {
     # make an educated guess about what the ranlib command is called
     isEmpty(QMAKE_RANLIB) {
         QMAKE_RANLIB = $$replace(QMAKE_STRIP, strip, ranlib)
