@@ -1,4 +1,5 @@
 #include "bitcoinunits.h"
+#include "util.h"
 
 #include <QStringList>
 
@@ -54,12 +55,23 @@ QString BitcoinUnits::description(int unit)
 
 qint64 BitcoinUnits::factor(int unit)
 {
+    if (nBestHeight < DENOM_FORK_HEIGHT)
+    {
+        switch(unit)
+        {
+        case BTC:  return 10000;
+        case mBTC: return 100;
+        case uBTC: return 1;
+        default:   return 10000;
+        }
+    }
+    qint64 coin = GetDisplayCoin();
     switch(unit)
     {
-    case BTC:  return 10000;
-    case mBTC: return 100;
-    case uBTC: return 1;
-    default:   return 10000;
+    case BTC:  return coin;
+    case mBTC: return coin / 1000;
+    case uBTC: return coin / 1000000;
+    default:   return coin;
     }
 }
 
@@ -76,11 +88,12 @@ int BitcoinUnits::amountDigits(int unit)
 
 int BitcoinUnits::decimals(int unit)
 {
+    bool fFork = nBestHeight >= DENOM_FORK_HEIGHT;
     switch(unit)
     {
-    case BTC: return 4;
-    case mBTC: return 1;
-    case uBTC: return 0;
+    case BTC: return fFork ? 12 : 4;
+    case mBTC: return fFork ? 9 : 1;
+    case uBTC: return fFork ? 6 : 0;
     default: return 0;
     }
 }

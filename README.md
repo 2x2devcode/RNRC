@@ -29,8 +29,8 @@ and Proof-of-Stake minting secures the network from that point forward.
 | Ticker | **RNRC** |
 | Algorithm | Proof of Stake (PoS) |
 | Block time | **2 minutes** |
-| Annual PoS reward | **200 %** per year (on coin age spent) |
-| Decimal places | 4 (1 RNRC = 10 000 base units) |
+| Annual PoS reward | **200 %** per year until block 2,034,000, then **180 %** |
+| Decimal places | 4 until block 2,034,000 (1 RNRC = 10 000 base units). From that block, 100 000 000 pre-fork RNRC = 1 RNRC |
 | Maximum supply | 92 000 000 000 RNRC (protocol hard cap) |
 | PoW initial supply | blocks 1–10 → 4 000 000 000 RNRC per block (genesis bootstrap) |
 | PoW reward (post-10) | 1 RNRC per block |

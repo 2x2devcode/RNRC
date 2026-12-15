@@ -45,6 +45,23 @@
 static const int64_t COIN = 10000;
 static const int64_t CENT = COIN/100;
 
+// Mainnet fork at block 2,034,000. Base units already on the chain stay the same.
+// From that block, 100,000,000 pre-fork RNRC are shown and sent as 1 RNRC,
+// and the stake reward falls from 200% to 180% per year.
+static const int DENOM_FORK_HEIGHT = 2034000;
+static const int64_t DENOM_FORK_RATIO = 100000000LL;
+extern int nBestHeight;
+inline int64_t GetDisplayCoin()
+{
+    if (nBestHeight >= DENOM_FORK_HEIGHT)
+        return COIN * DENOM_FORK_RATIO;
+    return COIN;
+}
+inline int StakeRewardPercent(int nHeight)
+{
+    return (nHeight >= DENOM_FORK_HEIGHT) ? 180 : 200;
+}
+
 #define BEGIN(a)            ((char*)&(a))
 #define END(a)              ((char*)&((&(a))[1]))
 #define UBEGIN(a)           ((unsigned char*)&(a))

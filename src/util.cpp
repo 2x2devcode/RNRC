@@ -370,10 +370,12 @@ string FormatMoney(int64_t n, bool fPlus)
 {
     // Note: not using straight sprintf here because we do NOT want
     // localized number formatting.
+    int64_t nUnit = GetDisplayCoin();
+    int nFracDigits = (nUnit == COIN) ? 8 : 12;
     int64_t n_abs = (n > 0 ? n : -n);
-    int64_t quotient = n_abs/COIN;
-    int64_t remainder = n_abs%COIN;
-    string str = strprintf("%"PRId64".%08"PRId64, quotient, remainder);
+    int64_t quotient = n_abs/nUnit;
+    int64_t remainder = n_abs%nUnit;
+    string str = strprintf("%"PRId64".%0*"PRId64, quotient, nFracDigits, remainder);
 
     // Right-trim excess zeros before the decimal point:
     int nTrim = 0;
