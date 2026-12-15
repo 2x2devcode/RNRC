@@ -2,12 +2,12 @@ TEMPLATE = app
 TARGET = RNRC-qt
 VERSION = 1.0.0
 INCLUDEPATH += src src/json src/qt
-DEFINES += QT_GUI BOOST_THREAD_USE_LIB BOOST_SPIRIT_THREADSAFE
+DEFINES += QT_GUI BOOST_THREAD_USE_LIB BOOST_SPIRIT_THREADSAFE BOOST_BIND_GLOBAL_PLACEHOLDERS
 CONFIG += no_include_pwd
 CONFIG += thread
 
 greaterThan(QT_MAJOR_VERSION, 4) {
-    QT += widgets
+    QT += widgets network
     DEFINES += QT_DISABLE_DEPRECATED_BEFORE=0
 }
 
@@ -60,7 +60,9 @@ QMAKE_LFLAGS *= -fstack-protector-all --param ssp-buffer-size=1
 }
 # for extra security on Windows: enable ASLR and DEP via GCC linker flags
 win32:QMAKE_LFLAGS *= -Wl,--dynamicbase -Wl,--nxcompat
-win32:QMAKE_LFLAGS += -static-libgcc -static-libstdc++
+# Fully static MinGW runtime so the .exe does not need libwinpthread-1.dll /
+# libgcc_s_seh-1.dll / libstdc++-6.dll next to it on the target PC.
+win32:QMAKE_LFLAGS += -static -static-libgcc -static-libstdc++
 
 # use: qmake "USE_QRCODE=1"
 # libqrencode (http://fukuchi.org/works/qrencode/index.en.html) must be installed for support
@@ -149,6 +151,13 @@ contains(USE_O3, 1) {
 }
 
 QMAKE_CXXFLAGS_WARN_ON = -fdiagnostics-show-option -Wall -Wextra -Wno-ignored-qualifiers -Wformat -Wformat-security -Wno-unused-parameter -Wstack-protector
+# MinGW + C++11: "%"PRIx64 without a space triggers -Wliteral-suffix; older
+# toolchains also emit -Wformat-extra-args for MSVCRT-style I64 macros.
+win32:QMAKE_CXXFLAGS_WARN_ON += -Wno-literal-suffix -Wno-format-extra-args
+win32:QMAKE_CXXFLAGS += -Wno-literal-suffix -Wno-format-extra-args
+
+# Static Qt needs the Windows QPA plugin linked in
+windows:QTPLUGIN += qwindows
 
 # Input
 DEPENDPATH += src src/json src/qt
@@ -239,6 +248,8 @@ HEADERS += src/qt/bitcoingui.h \
     src/allocators.h \
     src/ui_interface.h \
     src/qt/rpcconsole.h \
+    src/qt/networkpage.h \
+    src/qt/peertablemodel.h \
     src/version.h \
     src/netbase.h \
     src/clientversion.h \
@@ -305,6 +316,8 @@ SOURCES += src/qt/bitcoin.cpp src/qt/bitcoingui.cpp \
     src/qt/notificator.cpp \
     src/qt/qtipcserver.cpp \
     src/qt/rpcconsole.cpp \
+    src/qt/networkpage.cpp \
+    src/qt/peertablemodel.cpp \
     src/noui.cpp \
     src/kernel.cpp \
     src/scrypt-arm.S \
@@ -352,9 +365,16 @@ CODECFORTR = UTF-8
 # also add new translations to src/qt/bitcoin.qrc under translations/
 TRANSLATIONS = $$files(src/qt/locale/bitcoin_*.ts)
 
+# Translations are compiled on the *host* (lrelease), never with the target
+# toolchain. MXE/win32 qmake sets QT_INSTALL_BINS to a Windows path and the
+# default "$$[QT_INSTALL_BINS]\\lrelease.exe" becomes ".../binlrelease.exe"
+# under GNU make on Linux (Error 127). Only use .exe when the host is Windows.
 isEmpty(QMAKE_LRELEASE) {
-    win32:QMAKE_LRELEASE = $$[QT_INSTALL_BINS]\\lrelease.exe
-    else:QMAKE_LRELEASE = $$[QT_INSTALL_BINS]/lrelease
+    equals(QMAKE_HOST.os, Windows) {
+        QMAKE_LRELEASE = $$[QT_INSTALL_BINS]\\lrelease.exe
+    } else {
+        QMAKE_LRELEASE = lrelease
+    }
 }
 isEmpty(QM_DIR):QM_DIR = $$PWD/src/qt/locale
 # automatically build translations, so they can be included in resource file
@@ -401,6 +421,7 @@ isEmpty(BOOST_INCLUDE_PATH) {
 }
 
 windows:DEFINES += WIN32
+windows:DEFINES += __USE_MINGW_ANSI_STDIO=1
 windows:RC_FILE = src/qt/res/bitcoin-qt.rc
 
 windows:!contains(MINGW_THREAD_BUGFIX, 0) {
@@ -424,15 +445,18 @@ macx:QMAKE_CFLAGS_THREAD += -pthread
 macx:QMAKE_LFLAGS_THREAD += -pthread
 macx:QMAKE_CXXFLAGS_THREAD += -pthread
 
-# Set libraries and includes at end, to use platform-defined defaults if not overridden
-INCLUDEPATH += $$BOOST_INCLUDE_PATH $$BDB_INCLUDE_PATH $$OPENSSL_INCLUDE_PATH $$QRENCODE_INCLUDE_PATH
-LIBS += $$join(BOOST_LIB_PATH,,-L,) $$join(BDB_LIB_PATH,,-L,) $$join(OPENSSL_LIB_PATH,,-L,) $$join(QRENCODE_LIB_PATH,,-L,)
+# Set libraries and includes at end, to use platform-defined defaults if not overridden.
+# OPENSSL_* paths come first so an OpenSSL 1.1 tree wins over any other libssl.
+INCLUDEPATH += $$OPENSSL_INCLUDE_PATH $$BOOST_INCLUDE_PATH $$BDB_INCLUDE_PATH $$QRENCODE_INCLUDE_PATH
+LIBS += $$join(OPENSSL_LIB_PATH,,-L,) $$join(BOOST_LIB_PATH,,-L,) $$join(BDB_LIB_PATH,,-L,) $$join(QRENCODE_LIB_PATH,,-L,)
 !isEmpty(OPENSSL_LIB_PATH) {
     QMAKE_RPATHDIR += $$OPENSSL_LIB_PATH
 }
 LIBS += -lssl -lcrypto -ldb_cxx$$BDB_LIB_SUFFIX
 # -lgdi32 has to happen after -lcrypto (see  #681)
 windows:LIBS += -lws2_32 -lshlwapi -lmswsock -lole32 -loleaut32 -luuid -lgdi32 -lpthread
+# Static Qt (Schannel / platform plugin) often needs these beyond the defaults
+windows:LIBS += -lcrypt32 -lsecur32 -lbcrypt -lwinmm -lversion -lnetapi32 -luserenv -ldwmapi -luxtheme -lcomdlg32 -lwinspool -limm32 -lwtsapi32
 LIBS += -lboost_system$$BOOST_LIB_SUFFIX -lboost_filesystem$$BOOST_LIB_SUFFIX -lboost_program_options$$BOOST_LIB_SUFFIX -lboost_thread$$BOOST_THREAD_LIB_SUFFIX -lboost_chrono$$BOOST_LIB_SUFFIX
 
 contains(RELEASE, 1) {
@@ -446,5 +470,11 @@ contains(RELEASE, 1) {
     DEFINES += LINUX
     LIBS += -lrt -ldl
 }
+
+# MUST be last on the link line. An earlier -Wl,-Bdynamic (or the g++ driver
+# default) would pull shared libstdc++-6.dll / libwinpthread-1.dll.
+# Do not add -lgcc_eh: MXE's GCC 5.5 static toolchain has no libgcc_eh.a
+# (exception unwind lives in libgcc; -static-libgcc already pulls it in).
+win32:LIBS += -Wl,-Bstatic -lstdc++ -lwinpthread -lpthread
 
 system($$QMAKE_LRELEASE -silent $$_PRO_FILE_)
