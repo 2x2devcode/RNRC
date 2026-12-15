@@ -43,7 +43,7 @@ and Proof-of-Stake minting secures the network from that point forward.
 | RPC port (mainnet) | **18354** |
 | P2P port (testnet) | 19555 |
 | Protocol version | 60013 |
-| Client version | 1.0.1 |
+| Client version | 2.0.0 |
 | Genesis hash | `000052c6cfc6ce3c5ef33f71b0848808a1a41d8602af94ec9ad58e8685f69eca` |
 
 ---
