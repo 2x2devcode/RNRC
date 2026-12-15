@@ -1550,6 +1550,125 @@ bool CWallet::CreateTransaction(CScript scriptPubKey, int64_t nValue, CWalletTx&
     return CreateTransaction(vecSend, wtxNew, reservekey, nFeeRet, coinControl, pstrFailReason);
 }
 
+int CWallet::RenewExpiredStake()
+{
+    if (!GetBoolArg("-renewstake", false))
+        return 0;
+    if (IsLocked())
+        return 0;
+    if (IsInitialBlockDownload())
+        return 0;
+
+    struct ExpiredOutput
+    {
+        uint256 hash;
+        unsigned int n;
+        int64_t nValue;
+        CScript scriptPubKey;
+    };
+
+    vector<ExpiredOutput> vOld;
+    int64_t nNow = GetTime();
+    {
+        vector<COutput> vCoins;
+        AvailableCoins(vCoins, true);
+        BOOST_FOREACH(const COutput& out, vCoins)
+        {
+            if (nNow - (int64_t)out.tx->nTime <= (int64_t)nStakeMaxAge)
+                continue;
+            ExpiredOutput item;
+            item.hash = out.tx->GetHash();
+            item.n = (unsigned int)out.i;
+            item.nValue = out.tx->vout[out.i].nValue;
+            item.scriptPubKey = out.tx->vout[out.i].scriptPubKey;
+            vOld.push_back(item);
+        }
+    }
+
+    if (vOld.empty())
+        return 0;
+
+    map<CScript, vector<ExpiredOutput> > mapByScript;
+    BOOST_FOREACH(const ExpiredOutput& item, vOld)
+        mapByScript[item.scriptPubKey].push_back(item);
+
+    int nSent = 0;
+    const int nMaxTxPerPass = 20;
+    const int nMaxInputs = 40;
+
+    for (map<CScript, vector<ExpiredOutput> >::iterator it = mapByScript.begin();
+         it != mapByScript.end() && nSent < nMaxTxPerPass && !fShutdown; ++it)
+    {
+        const CScript& scriptPubKey = it->first;
+        vector<ExpiredOutput>& vOuts = it->second;
+
+        CTxDestination dest;
+        if (!ExtractDestination(scriptPubKey, dest))
+        {
+            printf("renewstake: skipping outputs that are not a single address\n");
+            continue;
+        }
+
+        if ((int)vOuts.size() > nMaxInputs)
+            vOuts.resize(nMaxInputs);
+
+        CCoinControl coinControl;
+        coinControl.destChange = dest;
+        int64_t nSum = 0;
+        BOOST_FOREACH(const ExpiredOutput& out, vOuts)
+        {
+            COutPoint op(out.hash, out.n);
+            coinControl.Select(op);
+            nSum += out.nValue;
+        }
+
+        unsigned int nBytesEst = (unsigned int)vOuts.size() * 180 + 2 * 34 + 10;
+        int64_t nFeeEst = max(nTransactionFee * (1 + (int64_t)nBytesEst / 1000),
+                              (int64_t)(1 + nBytesEst / 1000) * MIN_TX_FEE);
+        if (nFeeEst < MIN_TX_FEE)
+            nFeeEst = MIN_TX_FEE;
+        if (nSum <= nFeeEst)
+        {
+            printf("renewstake: %s across %d output(s) is too small to pay the fee\n",
+                   FormatMoney(nSum).c_str(), (int)vOuts.size());
+            continue;
+        }
+
+        int64_t nSend = nSum - nFeeEst;
+        string strFailReason;
+        bool fDone = false;
+        for (int attempt = 0; attempt < 8 && !fDone; attempt++)
+        {
+            CWalletTx wtx;
+            CReserveKey reservekey(this);
+            int64_t nFeeRet = 0;
+            if (!CreateTransaction(scriptPubKey, nSend, wtx, reservekey, nFeeRet, &coinControl, &strFailReason))
+            {
+                if (nFeeRet > 0 && nSum > nFeeRet)
+                {
+                    nSend = nSum - nFeeRet;
+                    continue;
+                }
+                printf("renewstake: %s\n", strFailReason.c_str());
+                fDone = true;
+                continue;
+            }
+            if (!CommitTransaction(wtx, reservekey))
+            {
+                printf("renewstake: failed to commit transaction\n");
+                fDone = true;
+                continue;
+            }
+            printf("renewstake: resent %s from %d output(s) older than 30 days to the same address, tx %s\n",
+                   FormatMoney(nSend).c_str(), (int)vOuts.size(), wtx.GetHash().ToString().c_str());
+            nSent++;
+            fDone = true;
+        }
+    }
+
+    return nSent;
+}
+
 // NovaCoin: get current stake weight
 bool CWallet::GetStakeWeight(const CKeyStore& keystore, uint64_t& nMinWeight, uint64_t& nMaxWeight, uint64_t& nWeight)
 {

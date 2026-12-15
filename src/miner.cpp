@@ -562,6 +562,18 @@ void StakeMiner(CWallet *pwallet)
             }
         }
 
+        // Optional: move coins that have reached max stake age back onto the same address.
+        if (GetBoolArg("-renewstake", false))
+        {
+            static int64_t nLastRenewStake = 0;
+            int64_t nNow = GetTime();
+            if (nNow - nLastRenewStake >= 60)
+            {
+                nLastRenewStake = nNow;
+                pwallet->RenewExpiredStake();
+            }
+        }
+
         //
         // Create new block
         //
