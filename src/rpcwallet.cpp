@@ -8,6 +8,9 @@
 #include "bitcoinrpc.h"
 #include "init.h"
 #include "base58.h"
+#include "coincontrol.h"
+
+#include <algorithm>
 
 using namespace json_spirit;
 using namespace std;
@@ -325,6 +328,221 @@ Value sendtoaddress(const Array& params, bool fHelp)
         throw JSONRPCError(RPC_WALLET_ERROR, strError);
 
     return wtx.GetHash().GetHex();
+}
+
+namespace {
+
+bool CompareCOutputValueAsc(const COutput& a, const COutput& b)
+{
+    return a.tx->vout[a.i].nValue < b.tx->vout[b.i].nValue;
+}
+
+// Merge up to nMaxInputs of the smallest spendable UTXOs into consolidateDest.
+bool ConsolidateUtxoBatch(const CTxDestination& consolidateDest, int nMaxInputs,
+                          string& strError, uint256& txidRet, int& nInputsUsed,
+                          int64_t& nAmountIn, int64_t& nFeePaid)
+{
+    nInputsUsed = 0;
+    nAmountIn = 0;
+    nFeePaid = 0;
+    txidRet = 0;
+
+    if (nMaxInputs < 2)
+    {
+        strError = "maxinputs must be at least 2";
+        return false;
+    }
+
+    vector<COutput> vCoins;
+    pwalletMain->AvailableCoins(vCoins, true);
+    if (vCoins.size() < 2)
+    {
+        strError = "Not enough spendable UTXOs to consolidate";
+        return false;
+    }
+
+    sort(vCoins.begin(), vCoins.end(), CompareCOutputValueAsc);
+
+    CCoinControl coinControl;
+    coinControl.destChange = consolidateDest;
+
+    int64_t nSum = 0;
+    int nCount = 0;
+    BOOST_FOREACH(const COutput& out, vCoins)
+    {
+        if (nCount >= nMaxInputs)
+            break;
+        COutPoint op(out.tx->GetHash(), out.i);
+        coinControl.Select(op);
+        nSum += out.tx->vout[out.i].nValue;
+        nCount++;
+    }
+
+    if (nCount < 2)
+    {
+        strError = "Not enough spendable UTXOs to consolidate";
+        return false;
+    }
+
+    // Rough fee estimate for P2PKH-sized inputs/outputs; CreateTransaction will raise if needed.
+    unsigned int nBytesEst = (unsigned int)nCount * 180 + 2 * 34 + 10;
+    int64_t nFeeEst = max(nTransactionFee * (1 + (int64_t)nBytesEst / 1000),
+                          (int64_t)(1 + nBytesEst / 1000) * MIN_TX_FEE);
+    if (nFeeEst < MIN_TX_FEE)
+        nFeeEst = MIN_TX_FEE;
+    if (nSum <= nFeeEst)
+    {
+        strError = "Selected UTXO batch is too small to cover consolidation fee";
+        return false;
+    }
+
+    CScript scriptPubKey;
+    scriptPubKey.SetDestination(consolidateDest);
+
+    int64_t nSend = nSum - nFeeEst;
+    string strFailReason;
+    for (int attempt = 0; attempt < 8; attempt++)
+    {
+        CWalletTx wtx;
+        CReserveKey reservekey(pwalletMain);
+        int64_t nFeeRet = 0;
+        if (!pwalletMain->CreateTransaction(scriptPubKey, nSend, wtx, reservekey, nFeeRet, &coinControl, &strFailReason))
+        {
+            if (nFeeRet > 0 && nSum > nFeeRet + CENT)
+            {
+                nSend = nSum - nFeeRet;
+                continue;
+            }
+            strError = strFailReason.empty()
+                ? "UTXO consolidation transaction creation failed"
+                : string("UTXO consolidation transaction creation failed: ") + strFailReason;
+            return false;
+        }
+
+        if (!pwalletMain->CommitTransaction(wtx, reservekey))
+        {
+            strError = "UTXO consolidation transaction commit failed";
+            return false;
+        }
+
+        txidRet = wtx.GetHash();
+        nInputsUsed = nCount;
+        nAmountIn = nSum;
+        nFeePaid = nFeeRet;
+        return true;
+    }
+
+    strError = strFailReason.empty()
+        ? "UTXO consolidation transaction creation failed"
+        : string("UTXO consolidation transaction creation failed: ") + strFailReason;
+    return false;
+}
+
+} // namespace
+
+Value sendsmart(const Array& params, bool fHelp)
+{
+    if (fHelp || params.size() < 2 || params.size() > 4)
+        throw runtime_error(
+            "sendsmart <RNRCaddress> <amount> [maxinputs=50] [maxrounds=25]\n"
+            "Send amount to address. If transaction creation fails because funds are\n"
+            "spread across too many small UTXOs, automatically consolidate UTXOs in\n"
+            "batches and retry until the send succeeds or maxrounds is reached.\n"
+            "Returns an object with txid and consolidation details."
+            + HelpRequiringPassphrase());
+
+    CBitcoinAddress address(params[0].get_str());
+    if (!address.IsValid())
+        throw JSONRPCError(RPC_INVALID_ADDRESS_OR_KEY, "Invalid RNRC address");
+
+    int64_t nAmount = AmountFromValue(params[1]);
+
+    int nMaxInputs = 50;
+    if (params.size() > 2 && params[2].type() != null_type)
+        nMaxInputs = params[2].get_int();
+    if (nMaxInputs < 2 || nMaxInputs > 500)
+        throw JSONRPCError(RPC_INVALID_PARAMETER, "maxinputs must be between 2 and 500");
+
+    int nMaxRounds = 25;
+    if (params.size() > 3 && params[3].type() != null_type)
+        nMaxRounds = params[3].get_int();
+    if (nMaxRounds < 0 || nMaxRounds > 1000)
+        throw JSONRPCError(RPC_INVALID_PARAMETER, "maxrounds must be between 0 and 1000");
+
+    EnsureWalletIsUnlocked();
+
+    if (nAmount + nTransactionFee > pwalletMain->GetBalance())
+        throw JSONRPCError(RPC_WALLET_INSUFFICIENT_FUNDS, "Insufficient funds");
+
+    CBitcoinAddress consolidateAddress = GetAccountAddress("sendsmart");
+    Array consolidations;
+    string strLastError;
+
+    for (int round = 0; round <= nMaxRounds; round++)
+    {
+        {
+            CWalletTx wtx;
+            CReserveKey reservekey(pwalletMain);
+            int64_t nFeeRequired = 0;
+            string strFailReason;
+            CScript scriptPubKey;
+            scriptPubKey.SetDestination(address.Get());
+
+            if (pwalletMain->CreateTransaction(scriptPubKey, nAmount, wtx, reservekey, nFeeRequired, NULL, &strFailReason))
+            {
+                if (!pwalletMain->CommitTransaction(wtx, reservekey))
+                    throw JSONRPCError(RPC_WALLET_ERROR,
+                        "Error: The transaction was rejected.  This might happen if some of the coins in your wallet were already spent, such as if you used a copy of wallet.dat and coins were spent in the copy but not marked as spent here.");
+
+                Object result;
+                result.push_back(Pair("txid", wtx.GetHash().GetHex()));
+                result.push_back(Pair("amount", ValueFromAmount(nAmount)));
+                result.push_back(Pair("fee", ValueFromAmount(nFeeRequired)));
+                result.push_back(Pair("consolidation_rounds", (int)consolidations.size()));
+                result.push_back(Pair("consolidations", consolidations));
+                result.push_back(Pair("consolidation_address", consolidateAddress.ToString()));
+                return result;
+            }
+
+            if (nAmount + nFeeRequired > pwalletMain->GetBalance())
+                throw JSONRPCError(RPC_WALLET_INSUFFICIENT_FUNDS,
+                    strprintf("Insufficient funds after fee estimate of %s", FormatMoney(nFeeRequired).c_str()));
+
+            strLastError = strFailReason.empty()
+                ? "Transaction creation failed"
+                : strFailReason;
+        }
+
+        if (round == nMaxRounds)
+            break;
+
+        string strConsolError;
+        uint256 consolTxid;
+        int nInputsUsed = 0;
+        int64_t nAmountIn = 0;
+        int64_t nFeePaid = 0;
+        if (!ConsolidateUtxoBatch(consolidateAddress.Get(), nMaxInputs,
+                                 strConsolError, consolTxid, nInputsUsed, nAmountIn, nFeePaid))
+        {
+            throw JSONRPCError(RPC_WALLET_ERROR,
+                strprintf("sendsmart could not create the payment (%s) and consolidation failed: %s",
+                          strLastError.c_str(), strConsolError.c_str()));
+        }
+
+        Object entry;
+        entry.push_back(Pair("txid", consolTxid.GetHex()));
+        entry.push_back(Pair("inputs", nInputsUsed));
+        entry.push_back(Pair("amount_in", ValueFromAmount(nAmountIn)));
+        entry.push_back(Pair("fee", ValueFromAmount(nFeePaid)));
+        consolidations.push_back(entry);
+
+        printf("sendsmart: consolidated %d UTXOs in %s (round %d)\n",
+               nInputsUsed, consolTxid.ToString().c_str(), round + 1);
+    }
+
+    throw JSONRPCError(RPC_WALLET_ERROR,
+        strprintf("sendsmart failed after %d consolidation round(s): %s",
+                  (int)consolidations.size(), strLastError.c_str()));
 }
 
 Value listaddressgroupings(const Array& params, bool fHelp)
@@ -751,12 +969,16 @@ Value sendmany(const Array& params, bool fHelp)
     // Send
     CReserveKey keyChange(pwalletMain);
     int64_t nFeeRequired = 0;
-    bool fCreated = pwalletMain->CreateTransaction(vecSend, wtx, keyChange, nFeeRequired);
+    string strFailReason;
+    bool fCreated = pwalletMain->CreateTransaction(vecSend, wtx, keyChange, nFeeRequired, NULL, &strFailReason);
     if (!fCreated)
     {
         if (totalAmount + nFeeRequired > pwalletMain->GetBalance())
             throw JSONRPCError(RPC_WALLET_INSUFFICIENT_FUNDS, "Insufficient funds");
-        throw JSONRPCError(RPC_WALLET_ERROR, "Transaction creation failed");
+        throw JSONRPCError(RPC_WALLET_ERROR,
+            strFailReason.empty()
+                ? string("Transaction creation failed")
+                : string("Transaction creation failed: ") + strFailReason);
     }
     if (!pwalletMain->CommitTransaction(wtx, keyChange))
         throw JSONRPCError(RPC_WALLET_ERROR, "Transaction commit failed");

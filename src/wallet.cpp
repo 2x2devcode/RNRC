@@ -1368,17 +1368,28 @@ bool CWallet::SelectCoinsForStaking(int64_t nTargetValue, unsigned int nSpendTim
     return true;
 }
 
-bool CWallet::CreateTransaction(const vector<pair<CScript, int64_t> >& vecSend, CWalletTx& wtxNew, CReserveKey& reservekey, int64_t& nFeeRet, const CCoinControl* coinControl)
+bool CWallet::CreateTransaction(const vector<pair<CScript, int64_t> >& vecSend, CWalletTx& wtxNew, CReserveKey& reservekey, int64_t& nFeeRet, const CCoinControl* coinControl, string* pstrFailReason)
 {
+    if (pstrFailReason)
+        pstrFailReason->clear();
+
     int64_t nValue = 0;
     BOOST_FOREACH (const PAIRTYPE(CScript, int64_t)& s, vecSend)
     {
-        if (nValue < 0)
+        if (s.second < 0)
+        {
+            if (pstrFailReason)
+                *pstrFailReason = "Transaction output value is negative";
             return false;
+        }
         nValue += s.second;
     }
     if (vecSend.empty() || nValue < 0)
+    {
+        if (pstrFailReason)
+            *pstrFailReason = "No recipients or invalid total send amount";
         return false;
+    }
 
     wtxNew.BindWallet(this);
 
@@ -1404,7 +1415,27 @@ bool CWallet::CreateTransaction(const vector<pair<CScript, int64_t> >& vecSend, 
                 set<pair<const CWalletTx*,unsigned int> > setCoins;
                 int64_t nValueIn = 0;
                 if (!SelectCoins(nTotalValue, wtxNew.nTime, setCoins, nValueIn, coinControl))
+                {
+                    if (pstrFailReason)
+                    {
+                        vector<COutput> vCoins;
+                        AvailableCoins(vCoins, true, coinControl);
+                        int64_t nAvailable = 0;
+                        BOOST_FOREACH(const COutput& out, vCoins)
+                            nAvailable += out.tx->vout[out.i].nValue;
+                        *pstrFailReason = strprintf(
+                            "Could not select spendable inputs to cover %s (amount %s + fee %s). "
+                            "Found %d spendable UTXO(s) totaling %s. "
+                            "Possible causes: funds immature/unconfirmed, reserved for staking, "
+                            "or fragmented across too many small UTXOs (try sendsmart).",
+                            FormatMoney(nTotalValue).c_str(),
+                            FormatMoney(nValue).c_str(),
+                            FormatMoney(nFeeRet).c_str(),
+                            (int)vCoins.size(),
+                            FormatMoney(nAvailable).c_str());
+                    }
                     return false;
+                }
                 BOOST_FOREACH(PAIRTYPE(const CWalletTx*, unsigned int) pcoin, setCoins)
                 {
                     int64_t nCredit = pcoin.first->vout[pcoin.second].nValue;
@@ -1464,13 +1495,31 @@ bool CWallet::CreateTransaction(const vector<pair<CScript, int64_t> >& vecSend, 
                 // Sign
                 int nIn = 0;
                 BOOST_FOREACH(const PAIRTYPE(const CWalletTx*,unsigned int)& coin, setCoins)
-                    if (!SignSignature(*this, *coin.first, wtxNew, nIn++))
+                {
+                    if (!SignSignature(*this, *coin.first, wtxNew, nIn))
+                    {
+                        if (pstrFailReason)
+                            *pstrFailReason = strprintf(
+                                "Failed to sign transaction input %d (txid %s vout %u): missing private key or unsupported script",
+                                nIn,
+                                coin.first->GetHash().ToString().c_str(),
+                                coin.second);
                         return false;
+                    }
+                    nIn++;
+                }
 
                 // Limit size
                 unsigned int nBytes = ::GetSerializeSize(*(CTransaction*)&wtxNew, SER_NETWORK, PROTOCOL_VERSION);
                 if (nBytes >= MAX_STANDARD_TX_SIZE)
+                {
+                    if (pstrFailReason)
+                        *pstrFailReason = strprintf(
+                            "Transaction too large (%u bytes, limit %u) using %d inputs; "
+                            "wallet UTXOs are too fragmented. Consolidate with sendsmart and retry",
+                            nBytes, MAX_STANDARD_TX_SIZE, (int)wtxNew.vin.size());
                     return false;
+                }
                 dPriority /= nBytes;
 
                 // Check that enough fee is included
@@ -1494,11 +1543,11 @@ bool CWallet::CreateTransaction(const vector<pair<CScript, int64_t> >& vecSend, 
     return true;
 }
 
-bool CWallet::CreateTransaction(CScript scriptPubKey, int64_t nValue, CWalletTx& wtxNew, CReserveKey& reservekey, int64_t& nFeeRet, const CCoinControl* coinControl)
+bool CWallet::CreateTransaction(CScript scriptPubKey, int64_t nValue, CWalletTx& wtxNew, CReserveKey& reservekey, int64_t& nFeeRet, const CCoinControl* coinControl, string* pstrFailReason)
 {
     vector< pair<CScript, int64_t> > vecSend;
     vecSend.push_back(make_pair(scriptPubKey, nValue));
-    return CreateTransaction(vecSend, wtxNew, reservekey, nFeeRet, coinControl);
+    return CreateTransaction(vecSend, wtxNew, reservekey, nFeeRet, coinControl, pstrFailReason);
 }
 
 // NovaCoin: get current stake weight
@@ -1838,11 +1887,14 @@ string CWallet::SendMoney(CScript scriptPubKey, int64_t nValue, CWalletTx& wtxNe
         printf("SendMoney() : %s", strError.c_str());
         return strError;
     }
-    if (!CreateTransaction(scriptPubKey, nValue, wtxNew, reservekey, nFeeRequired))
+    string strFailReason;
+    if (!CreateTransaction(scriptPubKey, nValue, wtxNew, reservekey, nFeeRequired, NULL, &strFailReason))
     {
         string strError;
         if (nValue + nFeeRequired > GetBalance())
             strError = strprintf(_("Error: This transaction requires a transaction fee of at least %s because of its amount, complexity, or use of recently received funds  "), FormatMoney(nFeeRequired).c_str());
+        else if (!strFailReason.empty())
+            strError = strprintf(_("Error: Transaction creation failed: %s"), strFailReason.c_str());
         else
             strError = _("Error: Transaction creation failed  ");
         printf("SendMoney() : %s", strError.c_str());
