@@ -62,8 +62,10 @@ macx {
 QMAKE_CXXFLAGS *= -fstack-protector-all
 QMAKE_LFLAGS *= -fstack-protector-all
 }
-# for extra security on Windows: enable ASLR and DEP via GCC linker flags
-win32:QMAKE_LFLAGS *= -Wl,--dynamicbase -Wl,--nxcompat
+# for extra security on Windows: enable ASLR and DEP via GCC linker flags.
+# Reserve 32 MiB of stack. Worker threads copy this size in NewThread so the
+# first proof-of-stake check does not overflow the default 1 MiB MinGW stack.
+win32:QMAKE_LFLAGS *= -Wl,--dynamicbase -Wl,--nxcompat -Wl,--stack,33554432
 # Fully static MinGW runtime so the .exe does not need libwinpthread-1.dll /
 # libgcc_s_seh-1.dll / libstdc++-6.dll next to it on the target PC.
 win32:QMAKE_LFLAGS += -static -static-libgcc -static-libstdc++

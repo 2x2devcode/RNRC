@@ -817,7 +817,7 @@ build_gui() {
     #   OpenSSL for headers+libs and put its -L ahead of depends/.
     local openssl_inc="$DEPS/include"
     local openssl_lib="$DEPS/lib"
-    local qmake_lflags=(-static -static-libgcc -static-libstdc++)
+    local qmake_lflags=(-static -static-libgcc -static-libstdc++ -Wl,--stack,33554432)
     if [[ "$qmake_bin" == *"/mxe/"* ]]; then
         local mxe_root="${MXE_PREFIX}/usr/${MXE_TARGET}"
         if [[ ! -f "$mxe_root/lib/libssl.a" || ! -f "$mxe_root/lib/libcrypto.a" ]]; then
