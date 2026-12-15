@@ -13,6 +13,12 @@ UNIX BUILD NOTES
 To Build
 --------
 
+From the repository root, on Ubuntu 20.04 through 26.04:
+
+./compilelinux.sh                # CLI (src/RNRCd) and Qt GUI (RNRC-qt)
+
+Or build the headless daemon only:
+
 cd src/
 make -f makefile.unix            # Headless RNRC
 
@@ -53,16 +59,17 @@ Licenses of statically linked libraries:
  miniupnpc     New (3-clause) BSD license
 
 Versions used in this release:
- GCC           4.9.0 or GCC 11 (Ubuntu 22.04)
+ GCC           9 (Ubuntu 20.04) through 15 (Ubuntu 26.04), -std=gnu++11
  OpenSSL       1.0.1g or 1.1.1 (not OpenSSL 3)
- Berkeley DB   5.3.28.NC
- Boost         1.55.0 or 1.74 (Ubuntu 22.04)
+ Berkeley DB   5.3
+ Boost         1.71 (Ubuntu 20.04) or newer from libboost-all-dev
  miniupnpc     1.9.20140401
 
-Dependency Build Instructions: Ubuntu 22.04
+Dependency Build Instructions: Ubuntu 20.04 through 26.04
 ----------------------------------------------
-Ubuntu 22.04's libssl-dev is OpenSSL 3. This tree stays on OpenSSL 1.x.
-Install the other packages from the distro, then build OpenSSL 1.1.1:
+Prefer ./compilelinux.sh. It selects packages for the detected release.
+Ubuntu 20.04's libssl-dev is OpenSSL 1.1. Ubuntu 22.04 and later ship
+OpenSSL 3, which this tree rejects, so install OpenSSL 1.1.1 by hand:
 
 sudo apt-get install build-essential
 sudo apt-get install libdb++-dev

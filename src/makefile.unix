@@ -9,8 +9,9 @@ ARCH:=$(system lscpu | head -n 1 | awk '{print $2}')
 
 DEFS=-DBOOST_SPIRIT_THREADSAFE -DBOOST_BIND_GLOBAL_PLACEHOLDERS
 
-# Ubuntu 22.04 ships OpenSSL 3. Keep linking OpenSSL 1.x when it is installed
-# under the prefix used by doc/build-unix.txt.
+# Ubuntu 22.04 and later ship OpenSSL 3. Keep linking OpenSSL 1.x when it is
+# installed under the prefix used by compilelinux.sh and doc/build-unix.txt.
+# Ubuntu 20.04's libssl is already OpenSSL 1.1, so this prefix is optional there.
 ifeq ($(origin OPENSSL_INCLUDE_PATH), undefined)
 ifneq ($(wildcard /usr/local/openssl-1.1/include/openssl/opensslv.h),)
 OPENSSL_INCLUDE_PATH=/usr/local/openssl-1.1/include
