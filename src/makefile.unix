@@ -168,7 +168,7 @@ DEFS += $(addprefix -I,$(CURDIR)/leveldb/include)
 DEFS += $(addprefix -I,$(CURDIR)/leveldb/helpers)
 OBJS += obj/txdb-leveldb.o
 leveldb/libleveldb.a:
-	@echo "Building LevelDB ..."; cd leveldb; $(MAKE) CC="$(CC)" CXX="$(CXX)" OPT="-O2 -DNDEBUG -std=gnu++11 -fno-pie" libleveldb.a libmemenv.a; cd ..;
+	@echo "Building LevelDB ..."; cd leveldb && $(MAKE) clean && $(MAKE) CC="$(CC)" CXX="$(CXX)" OPT="-O2 -DNDEBUG -std=gnu++11 -fno-pie" libleveldb.a libmemenv.a; cd ..;
 obj/txdb-leveldb.o: leveldb/libleveldb.a
 
 # auto-generated dependencies:

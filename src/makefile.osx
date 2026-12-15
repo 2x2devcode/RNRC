@@ -144,7 +144,7 @@ DEFS += $(addprefix -I,$(CURDIR)/leveldb/include)
 DEFS += $(addprefix -I,$(CURDIR)/leveldb/helpers)
 OBJS += obj/txdb-leveldb.o
 leveldb/libleveldb.a:
-	@echo "Building LevelDB ..."; cd leveldb && $(MAKE) CC="$(CC)" CXX="$(CXX)" OPT="-O2 -DNDEBUG -std=gnu++11 -mmacosx-version-min=$(MACOSX_DEPLOYMENT_TARGET)" libleveldb.a libmemenv.a
+	@echo "Building LevelDB ..."; cd leveldb && $(MAKE) clean && $(MAKE) CC="$(CC)" CXX="$(CXX)" OPT="-O2 -DNDEBUG -std=gnu++11 -mmacosx-version-min=$(MACOSX_DEPLOYMENT_TARGET)" libleveldb.a libmemenv.a
 obj/txdb-leveldb.o: leveldb/libleveldb.a
 
 -include obj/*.P
