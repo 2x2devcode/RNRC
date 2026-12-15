@@ -1,0 +1,223 @@
+WINDOWS CROSS-COMPILE NOTES (from Ubuntu 22.04)
+===============================================
+
+Build Windows CLI (`RNRCd.exe`) and GUI (`RNRC-qt.exe`) wallets by
+cross-compiling with mingw-w64 on Ubuntu 22.04.
+
+The script targets Ubuntu 22.04 and will:
+
+  1. Install host packages (mingw-w64, build tools, Qt host libs)
+  2. Install MXE Qt5 for mingw (GUI), or build qtbase from source as fallback
+  3. Download/build OpenSSL, Berkeley DB, Boost, zlib, miniupnpc
+  4. Verify dependency headers/libraries
+  5. Compile BOTH Windows wallets into release/windows/:
+       RNRCd.exe      (CLI)
+       RNRC-qt.exe    (GUI)
+
+Optional environment variables:
+
+  BUILD_GUI=0              # CLI only
+  TARGET_ARCH=i686         # 32-bit Windows
+  QT_MINGW_QMAKE=/path     # force a specific mingw qmake
+  QT_VER=5.15.2            # qtbase version when building from source
+  QT_USE_OPENSSL=1         # link OpenSSL into Qt (default: Schannel)
+  JOBS=4                   # parallel build jobs
+  DEPS_DIR=/path/to/deps   # override depends prefix
+  LOG_DIR=/path/to/logs    # override log directory 
+
+Qt from source (GCC 11+ / SSL)
+------------------------------
+
+If MXE Qt is unavailable, the script builds qtbase from source. Qt 5.15.2
+fails on GCC 11+ with:
+
+  error: 'numeric_limits' is not a class template
+  (in qfloat16.h / qendian.h)
+
+The script applies `patches/qtbase-5.15.2-gcc11-limits.diff` (and verifies
+`#include <limits>` in qfloat16.h) before configure.
+
+By default Qt Network uses Windows **Schannel** (`-schannel -no-openssl`).
+That avoids Qt configure failing with:
+
+  ERROR: Feature 'openssl-linked' was enabled, but the pre-condition
+  '... libs.openssl' failed.
+
+Wallet crypto still links OpenSSL via `RNRC-qt.pro` (`-lssl -lcrypto`).
+Set `QT_USE_OPENSSL=1` only if you need OpenSSL inside Qt itself.
+
+If you use **MXE Qt** (openssl-linked QtNetwork), the script links the GUI
+against **MXE OpenSSL 1.1**. The depends tree is also OpenSSL 1.1.1. Mixing either of those with OpenSSL 3 produces:
+
+  undefined reference to `SSL_get_peer_certificate'
+  undefined reference to `EVP_PKEY_base_id'
+
+A Schannel-built Qt under `depends/.../qt` is preferred when present.
+
+After a failed Qt configure/build, clean and re-run:
+
+    git pull origin master
+    rm -rf depends/x86_64-w64-mingw32/{qt,src/qt-build,src/qtbase-everywhere-src-*,.qt.ok}
+    # keep the .tar.xz download if present
+    ./compile-windows.sh
+
+Emergency in-place GCC11 patch (if you cannot re-extract yet):
+
+    cd depends/x86_64-w64-mingw32/src/qtbase-everywhere-src-5.15.2
+    patch -p1 < ../../../../patches/qtbase-5.15.2-gcc11-limits.diff
+    cd ../qt-build && gmake -j$(nproc)
+
+
+Manual step-by-step (equivalent to the script)
+----------------------------------------------
+
+0) Host
+
+    Use Ubuntu 22.04 (Jammy). Other releases may work, but paths and
+    package names below are validated for 22.04.
+
+1) Host packages
+
+    sudo apt-get update
+    sudo apt-get install -y \
+        build-essential curl wget git autoconf automake libtool pkg-config \
+        cmake unzip zip gperf bison flex python3 \
+        mingw-w64 g++-mingw-w64-x86-64 gcc-mingw-w64-x86-64 \
+        g++-mingw-w64-i686 gcc-mingw-w64-i686 \
+        libz-mingw-w64-dev \
+        qttools5-dev-tools
+
+    # Host lrelease (from qttools5-dev-tools) is required for GUI translations.
+    # MXE's win32 qmake would otherwise invoke "...\\lrelease.exe", which GNU
+    # make collapses to "binlrelease.exe" (Error 127). compile-windows.sh
+    # always passes QMAKE_LRELEASE=<host lrelease>.
+
+    # Prefer POSIX threading model for the mingw toolchain:
+    sudo update-alternatives --set x86_64-w64-mingw32-g++ /usr/bin/x86_64-w64-mingw32-g++-posix
+    sudo update-alternatives --set x86_64-w64-mingw32-gcc /usr/bin/x86_64-w64-mingw32-gcc-posix
+
+2) Dependency prefix
+
+    export TARGET=x86_64-w64-mingw32
+    export DEPS=$PWD/depends/$TARGET
+    mkdir -p "$DEPS"/{include,lib,src}
+    export PATH="/usr/bin:$PATH"
+
+3) OpenSSL 1.1.1w (static). OpenSSL 3 is not supported.
+
+    cd "$DEPS/src"
+    curl -LO https://www.openssl.org/source/old/1.1.1/openssl-1.1.1w.tar.gz
+    tar xzf openssl-1.1.1w.tar.gz && cd openssl-1.1.1w
+    ./Configure mingw64 no-shared no-tests --cross-compile-prefix=${TARGET}- \
+        --prefix="$DEPS" --openssldir="$DEPS/ssl"
+    make -j$(nproc) && make install_sw
+
+4) Berkeley DB 4.8.30.NC (wallet format)
+
+    cd "$DEPS/src"
+    # Official Oracle tarball or a known mirror of db-4.8.30.NC.tar.gz
+    tar xzf db-4.8.30.NC.tar.gz && cd db-4.8.30.NC/build_unix
+    ../dist/configure --enable-mingw --enable-cxx --disable-shared --enable-static \
+        --host=$TARGET --prefix="$DEPS" \
+        CC=${TARGET}-gcc CXX=${TARGET}-g++ RANLIB=${TARGET}-ranlib
+    make -j$(nproc) && make install
+
+5) Boost (static, win32 threads)
+
+    cd "$DEPS/src"
+    curl -LO https://archives.boost.io/release/1.82.0/source/boost_1_82_0.tar.bz2
+    tar xjf boost_1_82_0.tar.bz2 && cd boost_1_82_0
+    echo "using gcc : : ${TARGET}-g++ ;" > user-config.jam
+    ./bootstrap.sh
+    ./b2 --user-config=user-config.jam toolset=gcc target-os=windows \
+        threadapi=win32 threading=multi variant=release link=static \
+        runtime-link=static address-model=64 --layout=tagged runtime-link=static \
+        --prefix="$DEPS" --with-system --with-filesystem \
+        --with-program_options --with-thread --with-chrono \
+        -j$(nproc) install
+
+6) miniupnpc (optional UPnP)
+
+    cd "$DEPS/src"
+    curl -LO https://miniupnp.tuxfamily.org/files/miniupnpc-2.2.6.tar.gz
+    tar xzf miniupnpc-2.2.6.tar.gz && cd miniupnpc-2.2.6
+    make -f Makefile.mingw CC=${TARGET}-gcc LIB=${TARGET}-ar
+    mkdir -p "$DEPS/include/miniupnpc"
+    cp *.h "$DEPS/include/miniupnpc/" 2>/dev/null || true
+    cp -a include/miniupnpc/*.h "$DEPS/include/miniupnpc/" 2>/dev/null || true
+    cp libminiupnpc.a "$DEPS/lib/"
+
+7) Build Windows CLI
+
+    cd <repo>/src
+    make -f makefile.linux-mingw clean
+    make -f makefile.linux-mingw -j$(nproc) \
+        TARGET_PLATFORM=x86_64 \
+        DEPSDIR="$DEPS" \
+        USE_UPNP=0
+    # Output: src/RNRCd.exe
+
+8) Build Windows GUI (Qt 5)
+
+    Install a mingw Qt 5.15 toolchain (MXE, or a prebuilt Qt for
+    x86_64-w64-mingw32) and ensure `qmake` from that toolchain is first
+    in PATH. Then from the repository root:
+
+    qmake -spec win32-g++ \
+        "USE_UPNP=-" "USE_QRCODE=0" "RELEASE=1" \
+        "BOOST_LIB_SUFFIX=-mt-s-x64" \
+        "BOOST_INCLUDE_PATH=$DEPS/include" \
+        "BOOST_LIB_PATH=$DEPS/lib" \
+        "BDB_INCLUDE_PATH=$DEPS/include" \
+        "BDB_LIB_PATH=$DEPS/lib" \
+        "OPENSSL_INCLUDE_PATH=$DEPS/include" \
+        "OPENSSL_LIB_PATH=$DEPS/lib" \
+        "QMAKE_CC=${TARGET}-gcc" \
+        "QMAKE_CXX=${TARGET}-g++" \
+        "QMAKE_LINK=${TARGET}-g++" \
+        "QMAKE_LIB=${TARGET}-ar" \
+        "QMAKE_RANLIB=${TARGET}-ranlib" \
+        RNRC-qt.pro
+    make -j$(nproc)
+
+Verification checklist
+----------------------
+
+ Before compiling, confirm:
+
+  * ${TARGET}-g++ --version
+  * test -f "$DEPS/include/openssl/ssl.h"
+  * test -f "$DEPS/lib/libssl.a" && test -f "$DEPS/lib/libcrypto.a"
+  * test -f "$DEPS/include/db_cxx.h"
+  * test -f "$DEPS/lib/libdb_cxx.a"
+  * ls "$DEPS/lib"/libboost_system*.a
+  * ls "$DEPS/lib"/libboost_thread*.a
+
+ file src/RNRCd.exe should report PE32+ executable (x86-64) for Windows.
+
+Distributing the .exe
+---------------------
+
+Both wallets are linked with a fully static MinGW runtime (`-static`), so they
+must NOT require `libwinpthread-1.dll`, `libgcc_s_seh-1.dll`, or
+`libstdc++-6.dll` on the Windows PC. After build, `compile-windows.sh` checks
+imports with `objdump` and fails if those DLLs are still referenced.
+
+If an older GUI build asks for `libwinpthread-1.dll` or `libstdc++-6.dll`, rebuild
+(do not reuse an old link line — wipe `build-win-qt`):
+
+The link must end with static `libstdc++` / `libwinpthread` (an earlier
+`-Wl,-Bdynamic` would pull the DLLs again). The script fails the build if
+those MinGW DLLs still appear in `objdump` imports.
+
+
+Common MinGW + C++17 failure: `reference to 'byte' is ambiguous` in
+`rpcndr.h` / `objidl.h` while compiling `guiutil.cpp`. That was caused by
+`using namespace std;` in zerocoin headers conflicting with Windows `byte`
+vs `std::byte`. Fixed by removing those header using-directives.
+
+32-bit (i686) builds
+--------------------
+
+ Set TARGET=i686-w64-mingw32, address-model=32, OpenSSL Configure mingw
+ (not mingw64), and TARGET_PLATFORM=i686 / BOOST_LIB_SUFFIX=-mt-x32.
