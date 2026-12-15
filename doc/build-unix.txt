@@ -76,6 +76,7 @@ cd openssl-1.1.1w
 ./config --prefix=/usr/local/openssl-1.1 --openssldir=/usr/local/openssl-1.1 shared -fPIC
 make
 sudo make install_sw
+cd ..
 
 The makefiles pick up /usr/local/openssl-1.1 automatically. To use another
 OpenSSL 1.0 or 1.1 prefix:
